@@ -119,31 +119,6 @@ User Input (GitHub URL / ZIP upload)
 
 ---
 
-## Baseline vs VibeCheck
-
-The baseline is raw Semgrep + Bandit output — the best freely available static scanners.
-
-| Capability | Baseline | VibeCheck |
-|---|---|---|
-| Cross-file taint analysis | ❌ | ✅ |
-| Chained vulnerability detection | ❌ | ✅ |
-| Auth coverage mapping | ❌ | ✅ |
-| Plain English explanations | ❌ | ✅ |
-| False positive filtering | ❌ | ✅ |
-| Copy-paste fixes | ❌ | ✅ |
-| Actionable without security knowledge | ❌ | ✅ |
-
-Evaluation on 11 synthetic codebases with known ground-truth vulnerabilities:
-
-| Metric | Baseline | VibeCheck | Delta |
-|---|---|---|---|
-| Recall (known vulns detected) | ~35% | ~76% | +41pp |
-| False positive rate | ~45% | ~16% | −29pp |
-| Chained vulns detected | 0% | ~65% | +65pp |
-| Human usefulness (1–5) | ~1.5 | ~4.1 | +2.6 |
-
----
-
 ## Project Structure
 
 ```
@@ -173,14 +148,10 @@ vibecheck/
 │           ├── report.py            ← Plain-English rewrite agent
 │           ├── utils.py             ← Shared JSON extraction helpers
 │           └── pipeline.py          ← LangGraph DAG + progress publishing
-├── frontend/
-│   ├── Dockerfile
-│   ├── nginx.conf
-│   └── src/app/App.tsx              ← Full UI: landing + scanning + results
-└── eval/
-    ├── run_eval.py                  ← Evaluation runner + fixture generator
-    ├── fixtures/                    ← Auto-created synthetic vulnerable apps
-    └── results/                     ← Evaluation output JSON
+└── frontend/
+    ├── Dockerfile
+    ├── nginx.conf
+    └── src/app/App.tsx              ← Full UI: landing + scanning + results
 ```
 
 ---
@@ -194,7 +165,6 @@ vibecheck/
 | Docker + Docker Compose v2 | https://docs.docker.com/get-docker/ |
 | Git | Any version |
 | An LLM API key | Google (free tier), Anthropic, or OpenAI |
-| Python 3.11+ | Only needed for the eval suite |
 
 ### Step 1 — Clone and configure
 
@@ -262,34 +232,6 @@ curl -s http://localhost:8000/api/scan/$SCAN_ID/result | python3 -m json.tool
 
 **ZIP upload:** Use the Upload ZIP tab on the landing page. Maximum file size: 50 MB.
 
-### Step 4 — Run the baseline (Semgrep only)
-
-```bash
-pip install semgrep==1.99.0 bandit==1.8.0
-git clone --depth=1 https://github.com/we45/Vulnerable-Flask-App /tmp/test-repo
-
-semgrep scan --config=auto --json /tmp/test-repo | jq '.results | length'
-bandit -r /tmp/test-repo -f json | jq '.results | length'
-```
-
-### Step 5 — Run the evaluation suite
-
-```bash
-cd eval/
-pip install -r ../backend/requirements.txt
-
-# Create 11 synthetic vulnerable apps
-python3 run_eval.py --create-fixtures
-
-# Baseline (free, ~2 min)
-python3 run_eval.py --suite synthetic --baseline --output results/baseline.json
-
-# Full VibeCheck eval (~15–25 min, uses LLM)
-python3 run_eval.py --suite synthetic --output results/agent_results.json
-```
-
-Results are printed as a comparison table at the end and saved to `results/`.
-
 ---
 
 ## Configuration Reference
@@ -319,8 +261,6 @@ Results are printed as a comparison table at the end and saved to `results/`.
 **Rate limit errors (Google free tier)** — `gemini-3.1-flash-lite` has 15 RPM which covers a full scan. If you still hit limits, wait 60 seconds and retry, or switch to `gemini-3.5-flash-lite`.
 
 **Scan completes but finds nothing** — Check `docker compose logs worker` for JSON parse errors or model errors. The most common cause is an outdated model name — update `LLM_MODEL` in `.env` and restart.
-
-**Eval: "No module named 'app'"** — Run the eval script from inside the `eval/` directory.
 
 **Semgrep version mismatch** — `pip3 install semgrep==1.99.0 --force-reinstall`
 
