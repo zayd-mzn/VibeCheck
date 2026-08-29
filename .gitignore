@@ -1,0 +1,44 @@
+# ── Environment / Secrets ─────────────────────────────────────────────────────
+backend/.env
+frontend/.env
+
+# ── Python ────────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+*.so
+.venv/
+venv/
+env/
+
+# ── Node ──────────────────────────────────────────────────────────────────────
+node_modules/
+frontend/dist/
+frontend/.pnpm-store/
+.pnpm-debug.log
+
+# ── Docker ────────────────────────────────────────────────────────────────────
+docker/volumes/
+
+# ── Eval / Temp output ────────────────────────────────────────────────────────
+eval/fixtures/
+eval/results/
+/tmp/
+
+# ── OS / Editor ───────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ── Misc ──────────────────────────────────────────────────────────────────────
+*.log
+*.zip

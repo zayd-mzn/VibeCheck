@@ -1,0 +1,39 @@
+fastapi==0.115.5
+uvicorn[standard]==0.32.1
+python-multipart==0.0.12
+pydantic==2.10.3
+pydantic-settings==2.6.1
+
+# Agent pipeline
+langgraph==0.2.59
+langchain==0.3.9
+langchain-anthropic==0.3.0
+langchain-openai==0.2.11
+anthropic==0.40.0
+openai==1.57.4
+langchain-google-genai==2.0.7
+
+# Async job queue
+celery==5.4.0
+redis==5.2.1
+flower==2.0.1
+
+# Static analysis
+semgrep==1.99.0
+bandit==1.8.0
+
+# Code analysis utilities
+pygments==2.18.0
+tree-sitter==0.23.2
+
+# Git / file handling
+gitpython==3.1.43
+
+# HTTP
+httpx==0.28.1
+aiofiles==24.1.0
+
+# Utils
+python-dotenv==1.0.1
+structlog==24.4.0
+tenacity==9.0.0
