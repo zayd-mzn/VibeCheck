@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { duration, fixPrompt, sourceUrl, toMarkdown, verdict } from "./format";
+import { duration, fixPrompt, reportName, sourceUrl, toMarkdown, verdict } from "./format";
 import { SAMPLE } from "./sample";
 import type { ScanResult } from "./types";
 
@@ -13,6 +13,11 @@ describe("format", () => {
   it("links to GitHub only for GitHub scans", () => {
     expect(sourceUrl("a/b", { file: "src/my file.c", line: 4 })).toBe("https://github.com/a/b/blob/HEAD/src/my%20file.c#L4");
     expect(sourceUrl("upload", { file: "a.c", line: 4 })).toBeNull();
+  });
+
+  it("names exports after the repo, without its owner", () => {
+    expect(reportName("we5ter/Vulnerable-Flask-App")).toBe("Vibecheck_checked_Vulnerable-Flask-App");
+    expect(reportName("my app (1)")).toBe("Vibecheck_checked_my-app-1-");
   });
 
   it("never calls an incomplete scan clean", () => {

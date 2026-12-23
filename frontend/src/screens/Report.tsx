@@ -1,10 +1,10 @@
 import { Download, Link, Plus, Printer, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { FindingCard } from "../components/FindingCard";
 import { Button, CopyButton, Grade, Header } from "../components/ui";
 import { api } from "../lib/api";
 import { copyText, downloadText } from "../lib/browser";
-import { duration, fixPrompt, plural, SEVERITY, toMarkdown, verdict } from "../lib/format";
+import { duration, fixPrompt, plural, reportName, SEVERITY, toMarkdown, verdict } from "../lib/format";
 import type { Meta, ScanResult, Severity } from "../lib/types";
 
 const SEVERITIES = Object.keys(SEVERITY) as Severity[];
@@ -34,6 +34,20 @@ export function Report({ result: r, meta, onHome }: { result: ScanResult; meta: 
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(() => new Set(r.findings.slice(0, 1).map((f) => f.id)));
   const { title, text } = verdict(r);
+
+  // Browsers name a saved PDF after the page title, so swap it while printing.
+  useEffect(() => {
+    const pageTitle = document.title;
+    const before = () => { document.title = reportName(r.repo_name); };
+    const after = () => { document.title = pageTitle; };
+    window.addEventListener("beforeprint", before);
+    window.addEventListener("afterprint", after);
+    return () => {
+      after();
+      window.removeEventListener("beforeprint", before);
+      window.removeEventListener("afterprint", after);
+    };
+  }, [r.repo_name]);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -85,7 +99,7 @@ export function Report({ result: r, meta, onHome }: { result: ScanResult; meta: 
               <Printer size={16} aria-hidden />
               PDF
             </Button>
-            <Button onClick={() => downloadText(`${r.repo_name.replace(/[^\w.-]+/g, "-")}-security.md`, toMarkdown(r))}>
+            <Button onClick={() => downloadText(`${reportName(r.repo_name)}.md`, toMarkdown(r))}>
               <Download size={16} aria-hidden />
               Markdown
             </Button>

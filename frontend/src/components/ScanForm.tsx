@@ -54,6 +54,12 @@ export function ScanForm({ meta, onStarted }: { meta: Meta | null; onStarted: (i
     choose(e.dataTransfer.files[0]);
   }
 
+  const submitButton = (
+    <Button type="submit" variant="primary" disabled={busy} className={`h-12 px-6 text-base ${mode === "zip" ? "w-full" : ""}`}>
+      {busy ? "Starting…" : "Scan my code"}
+    </Button>
+  );
+
   return (
     <div>
       <form onSubmit={submit} className="rounded-[10px] border border-ink bg-surface dark:border-line">
@@ -74,14 +80,15 @@ export function ScanForm({ meta, onStarted }: { meta: Meta | null; onStarted: (i
           ))}
         </div>
 
-        <div className="space-y-4 p-4 sm:p-5">
+        <div className="space-y-3 p-4">
           {mode === "github" ? (
             <>
-              <div>
-                <label htmlFor="repo" className="mb-2 block text-sm font-semibold">
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <label htmlFor="repo" className="sr-only">
                   Repository link
                 </label>
                 <input id="repo" type="text" inputMode="url" autoComplete="url" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://github.com/you/your-app" className={field} />
+                {submitButton}
               </div>
               <details className="text-sm">
                 <summary className="inline-flex min-h-8 items-center text-quiet underline underline-offset-4 hover:text-ink">My repository is private</summary>
@@ -118,15 +125,13 @@ export function ScanForm({ meta, onStarted }: { meta: Meta | null; onStarted: (i
             </>
           )}
 
+          {mode === "zip" && submitButton}
           {error && <Notice>{error}</Notice>}
-          <Button type="submit" variant="primary" disabled={busy} className="h-12 w-full text-base">
-            {busy ? "Starting…" : "Scan my code"}
-          </Button>
         </div>
       </form>
 
       {mode === "github" && !!meta?.example_repos.length && (
-        <p className="mt-4 text-sm text-quiet">
+        <p className="mt-4 text-center text-sm text-quiet">
           No repository handy? Try a deliberately unsafe{" "}
           {meta.example_repos.map((r, i) => (
             <span key={r.url}>

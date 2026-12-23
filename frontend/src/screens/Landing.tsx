@@ -1,5 +1,6 @@
 import { ArrowRight } from "lucide-react";
 import { CodeBlock } from "../components/FindingCard";
+import { HeroScanner } from "../components/HeroScanner";
 import { ScanForm } from "../components/ScanForm";
 import { Grade, Header, Notice } from "../components/ui";
 import { duration, location, plural } from "../lib/format";
@@ -38,57 +39,65 @@ export function Landing({ meta, offline, onOpen }: { meta: Meta | null; offline:
   return (
     <div className="flex min-h-dvh flex-col">
       <Header name={meta?.name ?? "VibeCheck"} />
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 sm:px-6">
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-12 py-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)] lg:gap-16 lg:py-16">
-          <div>
-            <h1 className="text-4xl leading-[1.08] font-extrabold tracking-tight sm:text-5xl lg:text-6xl">
-              Your app is live.
-              <br />
-              Is it safe?
-            </h1>
-            <p className="mt-5 max-w-[52ch] text-lg leading-relaxed text-quiet">
-              Built it with AI? Find the security holes before someone else does. You get a report in plain English, with fixes you can copy.
-            </p>
-            <div className="mt-8 max-w-xl space-y-4">
-              {offline && <Notice>We can't reach the scan server. Check that it is running, then reload this page.</Notice>}
-              <ScanForm meta={meta} onStarted={onOpen} />
-            </div>
-
-            {recent.length > 0 && (
-              <section className="mt-10 max-w-xl">
-                <h2 className="font-semibold">Your recent scans</h2>
-                <ul className="mt-3 divide-y divide-line border-y border-line">
-                  {recent.map((s) => (
-                    <li key={s.scan_id}>
-                      <button type="button" onClick={() => onOpen(s.scan_id)} className="group flex min-h-14 w-full items-center gap-3 text-left text-sm">
-                        <Grade value={s.grade} className="size-8 rounded-md text-base" />
-                        <span className="min-w-0 flex-1 truncate font-mono text-[13px] group-hover:underline">{s.repo_name}</span>
-                        <span className="text-quiet">{plural(s.findings, "problem")}</span>
-                        <ArrowRight size={16} aria-hidden className="text-quiet transition group-hover:translate-x-0.5" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            )}
+      <main className="flex-1">
+        <section className="mx-auto max-w-3xl px-4 pt-8 sm:px-6 sm:pt-9">
+          <h1 className="text-center text-[2.6rem] leading-[1.05] font-extrabold tracking-tight sm:text-6xl lg:text-7xl">
+            <span className="hero-line">
+              <span>Your app is live.</span>
+            </span>
+            <span className="hero-line">
+              <span>Is it safe?</span>
+            </span>
+          </h1>
+          <p className="hero-enter mx-auto mt-5 max-w-[50ch] text-center text-lg leading-relaxed text-balance text-quiet [animation-delay:.25s]">
+            Built it with AI? Find the security holes before someone else does. Each one is explained in plain English, with a fix you can copy.
+          </p>
+          <div className="hero-enter mx-auto mt-7 max-w-2xl space-y-4 [animation-delay:.35s]">
+            {offline && <Notice>We can't reach the scan server. Check that it is running, then reload this page.</Notice>}
+            <ScanForm meta={meta} onStarted={onOpen} />
           </div>
-          <SampleReport />
+        </section>
+
+        <div className="hero-enter [animation-delay:.5s]">
+          <HeroScanner />
         </div>
 
-        {meta && (
-          <div className="grid gap-12 border-t border-line py-12 lg:grid-cols-2 lg:gap-16">
-            <section>
-              <h2 className="text-2xl font-bold tracking-tight">What happens in a scan</h2>
-              <ol className="mt-5 space-y-3">
-                {meta.steps.map((s, i) => (
-                  <li key={s.id} className="flex gap-4">
-                    <span className="w-5 shrink-0 text-right font-semibold text-brand tabular-nums">{i + 1}</span>
-                    {s.label}
-                  </li>
-                ))}
-              </ol>
-            </section>
-            <div className="space-y-10">
+        {recent.length > 0 && (
+          <section className="mx-auto w-full max-w-2xl px-4 pb-12 sm:px-6">
+            <h2 className="font-semibold">Your recent scans</h2>
+            <ul className="mt-3 divide-y divide-line border-y border-line">
+              {recent.map((s) => (
+                <li key={s.scan_id}>
+                  <button type="button" onClick={() => onOpen(s.scan_id)} className="group flex min-h-14 w-full items-center gap-3 text-left text-sm">
+                    <Grade value={s.grade} className="size-8 rounded-md text-base" />
+                    <span className="min-w-0 flex-1 truncate font-mono text-[13px] group-hover:underline">{s.repo_name}</span>
+                    <span className="text-quiet">{plural(s.findings, "problem")}</span>
+                    <ArrowRight size={16} aria-hidden className="text-quiet transition group-hover:translate-x-0.5" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-12 border-t border-line py-14 lg:grid-cols-[minmax(0,1fr)_minmax(0,27rem)] lg:gap-16 lg:py-20">
+            {meta && (
+              <section>
+                <h2 className="text-2xl font-bold tracking-tight">What happens in a scan</h2>
+                <ol className="mt-5 space-y-3">
+                  {meta.steps.map((s, i) => (
+                    <li key={s.id} className="flex gap-4">
+                      <span className="w-5 shrink-0 text-right font-semibold text-brand tabular-nums">{i + 1}</span>
+                      {s.label}
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            )}
+            <SampleReport />
+          </div>
+          {meta && (
+            <div className="grid gap-12 border-t border-line py-14 lg:grid-cols-2 lg:gap-16 lg:py-20">
               <section>
                 <h2 className="text-2xl font-bold tracking-tight">{meta.languages.length} languages</h2>
                 <ul className="mt-5 flex flex-wrap gap-2">
@@ -106,8 +115,8 @@ export function Landing({ meta, offline, onOpen }: { meta: Meta | null; offline:
                 </p>
               </section>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </main>
     </div>
   );

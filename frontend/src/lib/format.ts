@@ -16,6 +16,12 @@ export function duration(seconds: number): string {
   return `${Math.round(seconds)} s`;
 }
 
+/** File name for an exported report, without its extension. */
+export function reportName(repo: string): string {
+  const name = repo.split("/").pop() ?? repo;
+  return `Vibecheck_checked_${name.replace(/[^\p{L}\p{N}_.-]+/gu, "-")}`;
+}
+
 /** Only GitHub scans have an owner/repo name; ZIP names never contain a slash. */
 export function sourceUrl(repo: string, f: Pick<Finding, "file" | "line">): string | null {
   if (!repo.includes("/")) return null;
