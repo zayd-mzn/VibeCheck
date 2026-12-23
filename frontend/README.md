@@ -1,11 +1,21 @@
+# VibeCheck frontend
 
-  # Co-Taleb Interface Design
+React, TypeScript, Tailwind and Vite. Languages, scan steps, limits and example repositories come
+from the backend (`GET /api/meta`), so they are never listed here. The visual brief is in
+[DESIGN.md](DESIGN.md).
 
-  This is a code bundle for Co-Taleb Interface Design. The original project is available at https://www.figma.com/design/8BqUz25cuHNwsgMl5E1tpS/Co-Taleb-Interface-Design.
+```bash
+pnpm install
+pnpm dev      # http://localhost:5173, forwards /api and /ws to http://localhost:8000
+pnpm test
+pnpm build    # type-checks, then builds
+```
 
-  ## Running the code
+Set `API_PROXY_TARGET` to develop against a backend elsewhere. Set `VITE_API_URL` at build time only
+if the API will live on a different origin in production.
 
-  Run `npm i` to install the dependencies.
-
-  Run `npm run dev` to start the development server.
-  
+| Path | Contents |
+|---|---|
+| `src/screens` | Landing, scan progress, report |
+| `src/components` | Scan form, finding card, shared controls |
+| `src/lib` | API client, formatting and exports, types, storage |

@@ -13,6 +13,8 @@ dist/
 build/
 .eggs/
 *.so
+.pytest_cache/
+.ruff_cache/
 .venv/
 venv/
 env/

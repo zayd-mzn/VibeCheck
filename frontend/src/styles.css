@@ -1,0 +1,114 @@
+@import "tailwindcss" source(none);
+@source "./**/*.{ts,tsx}";
+@source not "./app";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  color-scheme: light;
+  --page: #ffffff;
+  --surface: #ffffff;
+  --sunken: #f5f5f5;
+  --ink: #0d0d0d;
+  --quiet: #5f5f5f;
+  --line: #dedede;
+  --brand: #e8163a;
+  --brand-press: #c40f2e;
+  --tint: #fff0f2;
+  --critical: #d01233;
+  --high: #c24700;
+  --medium: #8a5a00;
+  --low: #5f5f5f;
+  --good: #15703a;
+  --good-tint: #effaf2;
+}
+
+.dark {
+  color-scheme: dark;
+  --page: #0d0d0d;
+  --surface: #161616;
+  --sunken: #1f1f1f;
+  --ink: #f7f7f7;
+  --quiet: #a3a3a3;
+  --line: #303030;
+  --brand-press: #ff2f52;
+  --tint: #2a1217;
+  --critical: #ff6b81;
+  --high: #ff9152;
+  --medium: #e8b04a;
+  --low: #a3a3a3;
+  --good: #5fd08a;
+  --good-tint: #10231a;
+}
+
+@theme inline {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-sunken: var(--sunken);
+  --color-ink: var(--ink);
+  --color-quiet: var(--quiet);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand-press: var(--brand-press);
+  --color-tint: var(--tint);
+  --color-critical: var(--critical);
+  --color-high: var(--high);
+  --color-medium: var(--medium);
+  --color-low: var(--low);
+  --color-good: var(--good);
+  --color-good-tint: var(--good-tint);
+}
+
+@layer base {
+  body {
+    @apply bg-page text-ink font-sans antialiased;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media print {
+  :root,
+  .dark {
+    color-scheme: light;
+    --page: #fff;
+    --surface: #fff;
+    --sunken: #f5f5f5;
+    --ink: #000;
+    --quiet: #444;
+    --line: #ccc;
+    --tint: #fff0f2;
+    --critical: #d01233;
+    --high: #c24700;
+    --medium: #8a5a00;
+    --low: #5f5f5f;
+    --good: #15703a;
+    --good-tint: #effaf2;
+  }
+  pre {
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere;
+  }
+}

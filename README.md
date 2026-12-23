@@ -1,280 +1,137 @@
-# VibeCheck — Agentic Security Auditor for Vibe Coders
+# VibeCheck
 
-> Paste a GitHub URL or upload a ZIP. Get a plain-English security report with copy-paste fixes in under 2 minutes. No login. No setup. No security knowledge required.
+**A security check for apps built with AI.** Paste a GitHub link or upload a ZIP. You get a graded
+report in plain English, with a fix you can copy for each problem.
 
----
+People ship real products with Cursor, Claude, Lovable and Bolt without a security background. Normal
+scanners print findings only an expert can read, and a professional audit is slow and expensive.
+VibeCheck combines standard scanners with AI agents that trace data between files, throw out false
+alarms, and explain what is left.
 
-## The Problem
+## Quick start
 
-A new wave of non-developer builders is shipping real products built entirely with AI coding tools — Cursor, Copilot, Claude, Bolt, Lovable. These apps have real users, real data, and a real attack surface. But the person who built them has no security background and no way to assess the risk.
-
-They don't know:
-- That their `/api/users` endpoint has no auth check
-- That their API keys are hardcoded in frontend code
-- That their SQL queries are built with string concatenation
-- That their file upload accepts `.php` files
-- That their JWT secret is `"secret"`
-
-**The current options are bad on both ends.** Static analysis tools like Semgrep and Bandit output raw findings in developer-speak that a vibe coder cannot act on. They also work per-file — they can't follow user input across function calls and module boundaries. A professional pentest costs $5,000–$50,000 and takes weeks to schedule.
-
-**There is nothing in between. VibeCheck fills that gap.**
-
----
-
-## What VibeCheck Does
-
-1. You paste a GitHub URL or upload a ZIP of your project
-2. A multi-agent pipeline runs a security audit from an attacker's perspective
-3. You get a ranked, plain-English report explaining each risk, how an attacker would exploit it, and a copy-paste code fix — in under 2 minutes
-
-No login. No code is stored after the scan completes.
-
----
-
-## Intended User
-
-| Who | What they built | Why they're stuck |
-|---|---|---|
-| Indie hacker / solopreneur | SaaS with paying users, built with Cursor | No security background; Semgrep output is gibberish |
-| Non-technical founder | MVP built on Lovable or Bolt | Doesn't know what SQL injection means, let alone how to fix it |
-| Student | Side project with real users | Shipped fast, skipped security, now worried |
-| Small agency | AI-generated codebase for a client | Client asked "is this secure?" and they don't know |
-
----
-
-## Architecture
-
-```
-User Input (GitHub URL / ZIP upload)
-         │
-         ▼
-┌─────────────────────────────────────────────┐
-│  FastAPI Backend  ─── Celery Task Queue ─── Redis
-└─────────────────────────────────────────────┘
-         │
-         ▼  (async worker)
-┌─────────────────────────────────────────────┐
-│            LangGraph Agent Pipeline         │
-│                                             │
-│  1. Ingestion                               │
-│     Clone/extract → file tree index         │
-│     Language + framework detection          │
-│                                             │
-│  2. Static Pre-scan                         │
-│     Semgrep (auto ruleset) + Bandit         │
-│     Fast broad sweep → inputs for agents    │
-│                                             │
-│  3. Recon Agent                             │
-│     Maps all HTTP routes + auth coverage    │
-│     Finds hardcoded secrets + misconfigs    │
-│     Output: attack surface map (JSON)       │
-│                                             │
-│  4. Taint Agent                             │
-│     Follows user input source → sink        │
-│     Crosses file and function boundaries    │
-│     Flags SQLi, XSS, RCE, path traversal   │
-│                                             │
-│  5. Chain Agent                             │
-│     Combines weaknesses into attack chains  │
-│     e.g. unauth + SQLi = unauthenticated DB │
-│                                             │
-│  6. Verify Agent                            │
-│     Re-reads code, checks for sanitization  │
-│     Assigns Confirmed / Likely / Possible   │
-│     Discards false positives                │
-│                                             │
-│  7. Report Agent                            │
-│     Rewrites every finding in plain English │
-│     Jargon banned unless explained          │
-│     Adds copy-paste fix for each issue      │
-└─────────────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────────────────────────────┐
-│  React / Vite Frontend                      │
-│  Landing → progress stepper → results       │
-│  Severity cards with vuln+fix code diffs    │
-│  Dark mode, PDF export                      │
-└─────────────────────────────────────────────┘
-```
-
----
-
-## Vulnerability Classes Covered
-
-| Vulnerability | Detection Agent |
-|---|---|
-| SQL Injection | Taint: user input → raw query |
-| XSS (Reflected + Stored) | Taint: user input → HTML render |
-| Broken Authentication | Recon: unprotected routes |
-| IDOR | Chain: direct object reference + no ownership check |
-| Hardcoded Secrets | Recon: entropy analysis + pattern matching |
-| Path Traversal | Taint: user input → file path |
-| Command Injection | Taint: user input → shell/subprocess |
-| Insecure Deserialization | Taint: pickle/yaml.load with user-controlled input |
-| Broken Access Control | Chain: missing privilege checks + sensitive endpoints |
-| Security Misconfiguration | Recon: DEBUG=True, CORS wildcard, exposed admin routes |
-| File Upload Vulnerabilities | Chain: no type validation + public serve directory |
-| JWT Weaknesses | Recon + Taint: weak secret, algorithm=none, no expiry |
-
----
-
-## Project Structure
-
-```
-vibecheck/
-├── README.md
-├── docker-compose.yml               ← One-command startup
-├── backend/
-│   ├── Dockerfile
-│   ├── requirements.txt
-│   ├── .env.example                 ← Copy to .env, add API key
-│   └── app/
-│       ├── main.py                  ← FastAPI entry point
-│       ├── worker.py                ← Celery task definitions
-│       ├── core/
-│       │   ├── config.py            ← Settings (LLM, Redis, limits)
-│       │   ├── models.py            ← Shared Pydantic types
-│       │   ├── ingestion.py         ← Git clone / ZIP extract / file tree
-│       │   └── llm.py               ← LangChain model factory
-│       ├── scanners/
-│       │   └── static.py            ← Semgrep + Bandit runners
-│       └── agents/
-│           ├── state.py             ← Shared pipeline state
-│           ├── recon.py             ← Attack surface mapping agent
-│           ├── taint.py             ← Cross-file taint analysis agent
-│           ├── chain.py             ← Chained vulnerability agent
-│           ├── verify.py            ← False positive filter agent
-│           ├── report.py            ← Plain-English rewrite agent
-│           ├── utils.py             ← Shared JSON extraction helpers
-│           └── pipeline.py          ← LangGraph DAG + progress publishing
-└── frontend/
-    ├── Dockerfile
-    ├── nginx.conf
-    └── src/app/App.tsx              ← Full UI: landing + scanning + results
-```
-
----
-
-## Quickstart
-
-### Prerequisites
-
-| Tool | Notes |
-|---|---|
-| Docker + Docker Compose v2 | https://docs.docker.com/get-docker/ |
-| Git | Any version |
-| An LLM API key | Google (free tier), Anthropic, or OpenAI |
-
-### Step 1 — Clone and configure
+You need Docker with Compose v2 and one AI API key. Google's has a
+[free tier](https://aistudio.google.com/apikey).
 
 ```bash
-git clone https://github.com/your-handle/vibecheck
-cd vibecheck
-cp backend/.env.example backend/.env
-```
-
-Open `backend/.env` and set your API key. The default is Google Gemini (free tier):
-
-```env
-# Google (free tier — recommended for getting started)
-GOOGLE_API_KEY=your_key_from_aistudio.google.com
-LLM_PROVIDER=google
-LLM_MODEL=gemini-3.1-flash-lite
-
-# Or Anthropic
-# ANTHROPIC_API_KEY=sk-ant-...
-# LLM_PROVIDER=anthropic
-# LLM_MODEL=claude-3-5-sonnet-20241022
-
-# Or OpenAI
-# OPENAI_API_KEY=sk-proj-...
-# LLM_PROVIDER=openai
-# LLM_MODEL=gpt-4o
-```
-
-Get a free Google API key at https://aistudio.google.com/apikey (no credit card required).
-
-### Step 2 — Start the app
-
-```bash
+git clone https://github.com/zayd-mzn/VibeCheck.git
+cd VibeCheck
+cp backend/.env.example backend/.env    # then add your API key
 docker compose up --build
 ```
 
-First build takes 3–5 minutes. Subsequent starts: ~15 seconds.
+Open <http://localhost:3001>.
 
-Ready when you see:
+## What you get
+
+- **A grade from A to F**, and which problems to fix first
+- **Plain-English findings:** what is wrong, how it could be used against you, the code, and the fix
+- **A prompt for your AI tool** that covers one finding or all of them
+- **Export** as PDF or Markdown, or share a link
+- **Honest results:** if part of a scan fails, the report says so and gives no grade
+
+## Languages
+
+Python, JavaScript, TypeScript, PHP, Ruby, Go, Java, Kotlin, C#, Rust, C, C++, Swift, Scala, Shell,
+Solidity, Dart, Elixir, Perl and Lua. Vue and Svelte files are included.
+
+| Scanner | Covers |
+|---|---|
+| AI agents | Every language above |
+| Secrets scanner | All source and configuration files |
+| [Semgrep](https://semgrep.dev) | General rules for all, plus language packs for all but Shell, Solidity, Dart, Elixir, Perl and Lua |
+| [Bandit](https://bandit.readthedocs.io) | Python |
+| [Flawfinder](https://dwheeler.com/flawfinder/) | C and C++ |
+
+**Adding a language** takes one entry in
+[`backend/app/data/languages.toml`](backend/app/data/languages.toml): its extensions, where untrusted
+input enters, and which operations are dangerous. The scanners, AI prompts and website pick it up.
+
+## How it works
+
 ```
-backend_1  | INFO:     Application startup complete.
-worker_1   | celery@worker ready.
+Browser ── nginx ── FastAPI ── Redis ── Celery worker
+                                          │
+          1. Fetch      clone or unzip, detect languages and framework
+          2. Scan       secrets, Semgrep, Bandit, Flawfinder in parallel
+          3. Map        entry points, logins, risky settings          (AI)
+          4. Trace      untrusted input to dangerous operations       (AI)
+          5. Combine    weaknesses that are worse together            (AI)
+          6. Verify     re-read the code, drop false alarms           (AI)
+          7. Report     rewrite in plain English                      (AI)
 ```
 
-- App: http://localhost:3000
-- Health check: `curl http://localhost:8000/health`
+Scanner results go through the same verification as AI findings, so nothing depends on the AI
+noticing it.
 
-### Step 3 — Run a scan
-
-**Web UI:** Open http://localhost:3000, paste a GitHub URL, click **Scan Now**.
-
-**API:**
-```bash
-# Submit
-SCAN=$(curl -s -X POST http://localhost:8000/api/scan/github \
-  -F "url=https://github.com/we45/Vulnerable-Flask-App")
-SCAN_ID=$(echo $SCAN | python3 -c "import sys,json; print(json.load(sys.stdin)['scan_id'])")
-
-# Poll progress
-watch -n 3 "curl -s http://localhost:8000/api/scan/$SCAN_ID/progress | python3 -m json.tool"
-
-# Get results
-curl -s http://localhost:8000/api/scan/$SCAN_ID/result | python3 -m json.tool
+```
+backend/app/
+  api/         HTTP and WebSocket routes
+  agents/      the five AI steps and the graph that runs them
+  scanners/    secrets, Semgrep, Bandit, Flawfinder
+  core/        settings, intake, Redis storage, AI client, grading
+  data/        languages.toml
+frontend/src/  see frontend/README.md
 ```
 
-**ZIP upload:** Use the Upload ZIP tab on the landing page. Maximum file size: 50 MB.
+## Privacy
 
----
+- Code is deleted when the scan ends. Reports expire after 1 hour, or 7 days once shared.
+- Code is sent to the AI provider you configure. Passwords and keys that VibeCheck recognises are
+  masked first, and in reports too. Pattern matching can miss unusual ones.
+- A GitHub token is used once for the download. It is held in Redis until the worker picks it up, and
+  is never written to the job queue, logs or disk by VibeCheck.
+- Scanned code is only read, never run.
 
-## Configuration Reference
+## Settings
 
-| Variable | Default | Description |
+Everything is set in `backend/.env`. [`.env.example`](backend/.env.example) lists the main options
+with their defaults, and [`config.py`](backend/app/core/config.py) has them all.
+
+| Setting | Default | |
 |---|---|---|
-| `GOOGLE_API_KEY` | — | Google AI Studio key |
-| `ANTHROPIC_API_KEY` | — | Anthropic key |
-| `OPENAI_API_KEY` | — | OpenAI key |
-| `LLM_PROVIDER` | `google` | `google`, `anthropic`, or `openai` |
-| `LLM_MODEL` | `gemini-3.1-flash-lite` | Any supported model name |
-| `REDIS_URL` | `redis://redis:6379/0` | Redis connection string |
-| `MAX_REPO_SIZE_MB` | `50` | Max repo/ZIP size |
-| `MAX_FILES` | `500` | Max files to analyse |
-| `SEMGREP_TIMEOUT` | `60` | Semgrep timeout in seconds |
+| `LLM_PROVIDER` | `google` | `google`, `anthropic` or `openai` |
+| `LLM_MODEL` | `gemini-3.1-flash-lite` | Any model from that provider |
+| `LLM_BASE_URL` | | OpenAI-compatible servers such as Ollama |
+| `MAX_REPO_SIZE_MB` | `50` | If you raise it, raise `MAX_UPLOAD` below too |
+| `MAX_FILES` | `500` | Most relevant files are kept |
+| `SCAN_RATE_LIMIT_PER_HOUR` | `10` | Per visitor, `0` turns it off |
 
----
+These are read by Docker Compose, from your shell or a `.env` file next to `docker-compose.yml`:
+`FRONTEND_PORT` (3001), `BACKEND_PORT` (8000), `WORKER_CONCURRENCY` (2), `MAX_UPLOAD` (60m).
+
+## API
+
+```bash
+curl -F url=https://github.com/we45/Vulnerable-Flask-App http://localhost:3001/api/scan/github
+curl -F file=@project.zip http://localhost:3001/api/scan/zip
+curl http://localhost:3001/api/scan/$SCAN_ID/progress
+curl http://localhost:3001/api/scan/$SCAN_ID/result
+```
+
+Interactive documentation: <http://localhost:8000/docs>.
+
+## Development
+
+```bash
+# Backend (Python 3.12)
+cd backend
+pip install -r requirements.txt -r requirements-dev.txt
+pytest && ruff check .
+
+# Frontend (Node 22), using the backend from Docker
+cd frontend
+pnpm install && pnpm dev
+```
 
 ## Troubleshooting
 
-**Worker crashes on startup** — Check `docker compose logs worker`. Almost always a missing or invalid API key in `backend/.env`.
+| Problem | Fix |
+|---|---|
+| "The AI provider rejected the API key" | Check the key and `LLM_PROVIDER` in `backend/.env`, then `docker compose up -d` |
+| "The AI provider is rate limiting us" | Wait a minute, or use a model with a higher limit |
+| Stuck on "Waiting for a free scanner" | `docker compose logs worker` |
+| "Semgrep did not finish" | Semgrep downloads its rules, so the worker needs internet access |
 
-**Scan stuck at "Queued"** — The Celery worker isn't consuming jobs. Run `docker compose restart worker`.
-
-**"No supported source files found"** — VibeCheck supports Python, JavaScript, and TypeScript. Other languages return this error.
-
-**Rate limit errors (Google free tier)** — `gemini-3.1-flash-lite` has 15 RPM which covers a full scan. If you still hit limits, wait 60 seconds and retry, or switch to `gemini-3.5-flash-lite`.
-
-**Scan completes but finds nothing** — Check `docker compose logs worker` for JSON parse errors or model errors. The most common cause is an outdated model name — update `LLM_MODEL` in `.env` and restart.
-
-**Semgrep version mismatch** — `pip3 install semgrep==1.99.0 --force-reinstall`
-
----
-
-## Cleanup
-
-```bash
-# Stop containers
-docker compose down
-
-# Full clean (removes volumes)
-docker compose down -v
-
-# Remove temp scan files
-rm -rf /tmp/vibecheck /tmp/test-repo
-```
+VibeCheck finds common problems. It does not replace a professional audit for apps that handle
+payments, health data or anything else critical.

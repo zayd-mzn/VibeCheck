@@ -1,157 +1,91 @@
-"""
-LangGraph pipeline — wires all agents into a stateful graph.
-Progress updates are published to Redis so the frontend can poll/stream them.
-"""
+"""The agent pipeline: recon, taint, chains, verify, report. Publishes progress before each step."""
 from __future__ import annotations
 
-import json
 import time
-from typing import Callable, Optional
+from collections.abc import Callable
+from functools import lru_cache
 
 import structlog
-from langgraph.graph import StateGraph, END
+from langgraph.graph import END, START, StateGraph
 
-from app.agents.state import PipelineState
-from app.agents.recon import run_recon_agent
-from app.agents.taint import run_taint_agent
 from app.agents.chain import run_chain_agent
-from app.agents.verify import run_verify_agent
+from app.agents.recon import run_recon_agent
 from app.agents.report import run_report_agent
-from app.core.models import ScanStatus, ScanProgress, ScanResult
+from app.agents.state import PipelineState
+from app.agents.taint import run_taint_agent
+from app.agents.verify import run_verify_agent
+from app.core.grading import compute_grade, summarize
+from app.core.ingestion import ProjectManifest
+from app.core.models import ScanResult, ScanStatus
+from app.scanners.base import StaticFinding
 
 log = structlog.get_logger()
 
-# Map pipeline step names to ScanStatus + step index
-STEP_META = {
-    "recon":   (ScanStatus.MAPPING,    0),
-    "taint":   (ScanStatus.TAINT,      2),
-    "chains":  (ScanStatus.CHAINS,     3),
-    "verify":  (ScanStatus.VERIFYING,  3),
-    "report":  (ScanStatus.REPORTING,  4),
+# Node name -> (function, status shown while it runs, log line)
+STEPS: dict[str, tuple[Callable, ScanStatus, str]] = {
+    "recon": (run_recon_agent, ScanStatus.MAPPING, "Mapping entry points, logins and settings"),
+    "taint": (run_taint_agent, ScanStatus.TAINT, "Following user input through the code"),
+    "chain": (run_chain_agent, ScanStatus.CHAINS, "Checking which weaknesses combine"),
+    "verify": (run_verify_agent, ScanStatus.VERIFYING, "Re-reading the code behind each finding"),
+    "report": (run_report_agent, ScanStatus.REPORTING, "Writing the report in plain English"),
 }
 
 
-def _build_graph() -> StateGraph:
+@lru_cache(maxsize=1)
+def _graph():
     graph = StateGraph(PipelineState)
-
-    graph.add_node("recon",  run_recon_agent)
-    graph.add_node("taint",  run_taint_agent)
-    graph.add_node("chains", run_chain_agent)
-    graph.add_node("verify", run_verify_agent)
-    graph.add_node("report", run_report_agent)
-
-    graph.set_entry_point("recon")
-    graph.add_edge("recon",  "taint")
-    graph.add_edge("taint",  "chains")
-    graph.add_edge("chains", "verify")
-    graph.add_edge("verify", "report")
-    graph.add_edge("report", END)
-
+    previous = START
+    for name, (fn, _, _) in STEPS.items():
+        graph.add_node(name, fn)
+        graph.add_edge(previous, name)
+        previous = name
+    graph.add_edge(previous, END)
     return graph.compile()
-
-
-_compiled_graph = None
-
-def get_graph():
-    global _compiled_graph
-    if _compiled_graph is None:
-        _compiled_graph = _build_graph()
-    return _compiled_graph
-
-
-def _publish_progress(redis_client, scan_id: str, status: ScanStatus,
-                      step: int, log_line: str):
-    """Push progress update to Redis channel."""
-    progress = ScanProgress(
-        scan_id=scan_id,
-        status=status,
-        step=step,
-        log_line=log_line,
-    )
-    redis_client.set(
-        f"vibecheck:progress:{scan_id}",
-        progress.model_dump_json(),
-        ex=3600,
-    )
-    redis_client.publish(f"vibecheck:stream:{scan_id}", progress.model_dump_json())
 
 
 def run_pipeline(
     scan_id: str,
-    manifest,
-    static_findings: list,
-    redis_client,
+    manifest: ProjectManifest,
+    static_findings: list[StaticFinding],
     repo_name: str,
+    on_step: Callable[[ScanStatus, str], None],
+    warnings: list[str] | None = None,
+    started_at: float | None = None,
 ) -> ScanResult:
-    """Run the full agent pipeline and return a ScanResult."""
-    start_time = time.time()
+    started_at = started_at or time.time()
+    names = list(STEPS)
 
-    state = PipelineState(
-        scan_id=scan_id,
-        manifest=manifest,
-        static_findings=static_findings,
-    )
+    def announce(name: str) -> None:
+        _, status, line = STEPS[name]
+        on_step(status, line)
 
-    _publish_progress(redis_client, scan_id, ScanStatus.MAPPING, 0,
-                      "Mapping your codebase...")
+    announce(names[0])
+    final: dict = {}
+    initial = PipelineState(scan_id=scan_id, manifest=manifest, static_findings=static_findings,
+                            warnings=warnings or [])
+    for mode, chunk in _graph().stream(initial, stream_mode=["updates", "values"]):
+        if mode == "values":
+            final = chunk
+            continue
+        for name in chunk:
+            following = names.index(name) + 1
+            if following < len(names):
+                announce(names[following])
 
-    graph = get_graph()
-
-    try:
-        # Use invoke() to get the complete final state.
-        final_state = graph.invoke(state)
-
-        if isinstance(final_state, dict):
-            for k, v in final_state.items():
-                if hasattr(state, k) and v is not None:
-                    setattr(state, k, v)
-        elif isinstance(final_state, PipelineState):
-            state = final_state
-
-        if state.error:
-            log.error("pipeline_error", scan_id=scan_id, error=state.error)
-
-    except Exception as exc:
-        log.error("pipeline_error", scan_id=scan_id, error=str(exc))
-        _publish_progress(redis_client, scan_id, ScanStatus.ERROR, 0, str(exc))
-        raise
-
-    # Finalize
-    duration = time.time() - start_time
-    findings = state.final_findings if state.final_findings else state.verified_findings
-
-    log.info("pipeline_findings_debug",
-             final_findings=len(state.final_findings),
-             verified_findings=len(state.verified_findings),
-             using=len(findings))
-
-    summary = {"CRITICAL": 0, "HIGH": 0, "MEDIUM": 0, "LOW": 0}
-    for f in findings:
-        summary[f.severity.value] = summary.get(f.severity.value, 0) + 1
-
-    result = ScanResult(
+    findings = final.get("findings", [])
+    incomplete = final.get("incomplete", False)
+    score, grade = compute_grade(findings)
+    log.info("pipeline_done", scan_id=scan_id, findings=len(findings), incomplete=incomplete)
+    return ScanResult(
         scan_id=scan_id,
         repo_name=repo_name,
         findings=findings,
-        summary=summary,
-        languages=manifest.languages,
+        summary=summarize(findings),
+        languages=manifest.language_labels,
         files_scanned=len(manifest.files),
-        duration_seconds=duration,
+        duration_seconds=time.time() - started_at,
+        framework=manifest.framework,
+        grade=None if incomplete else grade,
+        risk_score=score,
+        warnings=final.get("warnings", []),
     )
-
-    # Store result in Redis (1 hour TTL)
-    redis_client.set(
-        f"vibecheck:result:{scan_id}",
-        result.model_dump_json(),
-        ex=3600,
-    )
-
-    _publish_progress(redis_client, scan_id, ScanStatus.DONE, 4,
-                      f"Done! Found {sum(summary.values())} issues.")
-
-    log.info("pipeline_complete",
-             scan_id=scan_id,
-             duration=f"{duration:.1f}s",
-             findings=len(findings))
-
-    return result

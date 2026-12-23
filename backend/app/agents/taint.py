@@ -1,121 +1,91 @@
-"""
-Taint Agent — traces user-controlled input from source to dangerous sink
-across file boundaries. This is the core differentiator over plain Semgrep.
-"""
+"""Taint agent: follows untrusted input to dangerous operations, across files."""
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import structlog
-from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.core.llm import get_llm
-from app.agents.state import PipelineState
-from app.agents.utils import extract_json
+from app.agents.context import pack_files
+from app.agents.parsing import extract_list
+from app.agents.state import Candidate, PipelineState
+from app.core.config import settings
+from app.core.languages import get_registry
+from app.core.llm import ask, explain
+from app.scanners.base import StaticFinding
+from app.scanners.secrets import redact
 
 log = structlog.get_logger()
 
-SYSTEM_PROMPT = """You are a security expert specializing in taint analysis.
-Your job is to trace user-controlled input from its entry point to dangerous sinks,
-following the data across function calls, assignments, and module boundaries.
+SYSTEM_PROMPT = """You are a senior security engineer specialising in taint analysis.
+Trace attacker-controlled input from where it enters to dangerous operations, following it through
+calls, assignments and files. In C, C++ and unsafe Rust also look for memory-safety bugs:
+overflows, out-of-bounds access, use after free, double free, integer overflow in sizes, and
+format strings. These need no web route: any untrusted file, argument or packet is a source.
 
-Sources (user-controlled input):
-- request.args, request.form, request.json, request.data (Flask)
-- req.body, req.query, req.params (Express)
-- URL path parameters (e.g. <int:user_id>)
-- File upload contents
-- HTTP headers (User-Agent, Referer, X-Forwarded-For, Cookie)
-- WebSocket messages
+Also report broken object ownership checks (IDOR), server-side request forgery, open redirects,
+mass assignment and weak cryptography used for security.
 
-Sinks (dangerous operations):
-- SQL: cursor.execute(), db.execute(), raw string SQL, f-strings in queries
-- Shell: os.system(), subprocess.run/call/Popen, eval(), exec()
-- Files: open() with user-controlled path, send_file(), Path() with user input
-- HTML: render_template_string(), dangerouslySetInnerHTML, Response(user_input)
-- Deserialize: pickle.loads(), yaml.load() without SafeLoader, eval()
-- Redirect: redirect(user_input) without validation
-- Log: logging with sensitive data (passwords, tokens)
+SOURCES AND SINKS FOR THIS PROJECT
+{guide}
 
-For each taint path you find, produce a JSON object:
-{
+Rules:
+- Code lines are numbered "12| code". Use those numbers for "line".
+- Report only paths you can show in the code. If input is properly handled (parameterised query,
+  output escaping, bounds check, allow-list), do not report it.
+- One entry per distinct flaw. Do not report hardcoded secrets; they are handled elsewhere.
+- The project may arrive in parts. Report what you can see in this part.
+
+Return a JSON array, or [] if there is nothing. Each entry:
+{{
   "vuln_type": "SQL Injection",
-  "severity": "CRITICAL",
-  "source": {"type": "query_param", "name": "id", "file": "...", "line": 23},
-  "sink": {"type": "sql_execute", "file": "...", "line": 47},
-  "trace": ["app/routes/users.py:23 → get_users()", "app/db/queries.py:15 → run_query()"],
-  "sanitized": false,
-  "title": "User-controlled 'id' parameter flows unsanitized into SQL query",
-  "description": "Plain English explanation of what this means for a non-developer",
-  "attacker_scenario": "An attacker could send ?id=1 UNION SELECT... to dump the entire database",
-  "vuln_code": "exact vulnerable code snippet (multi-line OK)",
-  "fix_code": "corrected version of the same snippet",
-  "file": "the PRIMARY file where the vulnerability lives",
-  "line": 47
-}
-
-Return a JSON array of all taint paths found. If none found, return [].
-Only include taint paths you can CONFIRM from the code. No speculation."""
+  "severity": "CRITICAL|HIGH|MEDIUM|LOW",
+  "cwe": "CWE-89",
+  "owasp": "A03:2021, or null when no category fits (most memory bugs)",
+  "title": "...",
+  "description": "plain English: input X reaches operation Y because ...",
+  "attacker_scenario": "what an attacker would do",
+  "file": "file containing the dangerous operation",
+  "line": 47,
+  "vuln_code": "the exact vulnerable lines, without line numbers",
+  "fix_code": "the corrected lines, ready to paste"
+}}"""
 
 
-def _read_all_files(manifest, max_chars: int = 100000) -> str:
-    """Read all code files, prioritizing smaller files to maximize coverage."""
-    chunks = []
-    total = 0
-    sorted_files = sorted(manifest.files, key=lambda f: f.size_bytes)
-
-    for fi in sorted_files:
-        if total >= max_chars:
-            break
-        try:
-            content = Path(fi.abs_path).read_text(errors="ignore")
-            truncated = content[:min(len(content), max_chars - total)]
-            chunks.append(f"=== {fi.rel_path} ===\n{truncated}")
-            total += len(truncated)
-        except Exception:
-            pass
-
-    return "\n\n".join(chunks)
+def _hints(findings: list[StaticFinding], cap: int = 60) -> str:
+    ranked = sorted((f for f in findings if f.tool != "secrets"), key=lambda f: f.severity.rank)
+    return "\n".join(
+        f"- [{f.tool}] {f.file}:{f.line} {f.rule_id}: {f.message[:200]}"
+        f" | {redact(f.code_snippet)[:120]}" for f in ranked[:cap]
+    ) or "(none)"
 
 
-def run_taint_agent(state: PipelineState) -> PipelineState:
-    """Run the Taint Agent and update taint_findings in state."""
-    log.info("taint_agent_start", scan_id=state.scan_id)
-    state.current_step = "taint"
-    state.log_line = "Tracing user input through your code..."
-
+def run_taint_agent(state: PipelineState) -> dict:
     manifest = state.manifest
-    if not manifest:
-        return state
+    system = SYSTEM_PROMPT.format(guide=get_registry().taint_guide(manifest.languages))
+    batches, unread = pack_files(manifest.files, settings.context_chars, settings.max_taint_batches)
 
-    file_contents = _read_all_files(manifest)
-    from app.scanners.static import format_static_findings_for_agent
-    static_summary = format_static_findings_for_agent(state.static_findings)
+    findings: list[Candidate] = []
+    failures: list[Exception] = []
+    for number, code in enumerate(batches, 1):
+        prompt = (
+            f"Framework: {manifest.framework or 'none detected'}\n\n"
+            f"Attack surface map:\n{state.attack_surface or '(not available)'}\n\n"
+            f"Hints from static scanners, which may be wrong:\n{_hints(state.static_findings)}\n\n"
+            f"Source code, part {number} of {len(batches)}:\n{code}"
+        )
+        try:
+            findings += [Candidate.from_raw(i) for i in extract_list(ask(system, prompt))]
+        except Exception as exc:
+            log.error("taint_failed", scan_id=state.scan_id, batch=number, error=str(exc)[:300])
+            failures.append(exc)
 
-    llm = get_llm()
-    messages = [
-        SystemMessage(content=SYSTEM_PROMPT),
-        HumanMessage(content=(
-            f"Attack surface map from reconnaissance:\n{state.attack_surface}\n\n"
-            f"Static analysis pre-scan results (use as hints, not final answer):\n{static_summary}\n\n"
-            f"Full codebase:\n{file_contents}\n\n"
-            "Trace all taint paths and return the JSON array."
-        )),
-    ]
+    # Both detection agents got nothing: this is not a scan, so say why instead of reporting.
+    if failures and len(failures) == len(batches) and not state.attack_surface:
+        raise explain(failures[-1])
 
-    try:
-        response = llm.invoke(messages)
-        raw = response.content
-
-        findings = extract_json(raw)
-        if not isinstance(findings, list):
-            findings = []
-
-        state.taint_findings = findings
-        log.info("taint_agent_done", findings=len(findings))
-
-    except Exception as exc:
-        log.error("taint_agent_error", error=str(exc))
-        state.taint_findings = []
-
-    return state
+    warnings = []
+    if failures:
+        warnings.append(f"The AI review failed on {len(failures)} of {len(batches)} parts of the code.")
+    if unread:
+        warnings.append(f"The project is large: the AI did not fully read {unread} lower-priority "
+                        "file(s). Static scanners still covered them.")
+    log.info("taint_done", scan_id=state.scan_id, findings=len(findings), batches=len(batches))
+    return {"taint_findings": findings, "warnings": warnings, "incomplete": bool(failures)}

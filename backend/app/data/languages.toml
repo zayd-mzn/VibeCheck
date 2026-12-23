@@ -1,0 +1,324 @@
+# Language registry: the single source of truth for what VibeCheck can scan.
+#
+# Adding a language needs no Python changes. Add a [languages.<id>] table with:
+#   label       name shown in the UI
+#   extensions  file suffixes (lowercase, with the dot)
+#   semgrep     Semgrep registry packs to run when this language is present
+#   sources     where attacker-controlled input enters
+#   sinks       operations that are dangerous with that input
+#   entry       file names that usually start the program (optional)
+
+[scan]
+# Directories never descended into (dot-directories are always skipped).
+skip_dirs = [
+  "node_modules", "bower_components", "dist", "build", "out", "coverage",
+  "venv", "env", "__pycache__", "site-packages", "vendor", "target",
+  "migrations", "Pods", "DerivedData", "third_party", "cmake-build-debug",
+  "cmake-build-release", "CMakeFiles", "obj",
+]
+skip_suffixes = [".min.js", ".d.ts", ".map", ".lock", ".pb.go", "_pb2.py"]
+skip_files = ["package-lock.json", "pnpm-lock.yaml", "composer.lock", "npm-shrinkwrap.json"]
+
+# Not source code, but often where secrets and risky settings live.
+config_files = [
+  "Dockerfile", "docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml",
+  "wp-config.php", "nginx.conf",
+]
+config_extensions = [".env", ".yml", ".yaml", ".json", ".toml", ".ini", ".cfg", ".conf", ".properties"]
+
+# Packs that run on every project, whatever its languages.
+semgrep = ["p/security-audit", "p/secrets"]
+
+# Path words that make a file more, or less, interesting to read first.
+priority_keywords = [
+  "route", "view", "controller", "handler", "auth", "login", "session", "config",
+  "settings", "app", "main", "server", "index", "middleware", "security", "api",
+  "db", "query", "upload", "parse", "socket", "net",
+]
+low_priority_keywords = ["test", "tests", "spec", "mock", "fixture", "example", "docs", "stories"]
+
+# ── Languages ────────────────────────────────────────────────────────────────
+
+[languages.python]
+label = "Python"
+extensions = [".py", ".pyw"]
+semgrep = ["p/python"]
+entry = ["app.py", "main.py", "server.py", "wsgi.py", "asgi.py", "manage.py", "__main__.py"]
+sources = """request.args/form/json/data/files/cookies/headers (Flask), request.GET/POST/body (Django), path and query params (FastAPI), sys.argv, input()"""
+sinks = """cursor.execute() or .raw() with f-strings/concatenation; os.system(), subprocess with shell=True, eval(), exec(); open()/send_file() with a user path; render_template_string(), Markup(), mark_safe(); pickle.loads(), yaml.load() without SafeLoader; requests.get(user_url)"""
+
+[languages.javascript]
+label = "JavaScript"
+extensions = [".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte"]
+semgrep = ["p/javascript", "p/nodejs", "p/react"]
+entry = ["app.js", "main.js", "server.js", "index.js"]
+sources = """req.body/query/params/headers/cookies (Express), ctx.request.body/ctx.query (Koa), event.body (Lambda), route handlers and server actions (Next.js), location.*, postMessage, WebSocket messages"""
+sinks = """string-built SQL, $where/$regex operators from user objects (NoSQL injection); child_process.exec(), eval(), new Function(); fs.* and res.sendFile() with a user path; innerHTML, dangerouslySetInnerHTML, v-html, document.write(); res.redirect(user_url); fetch(user_url); deep merge of user objects (prototype pollution); Math.random() for tokens"""
+
+[languages.typescript]
+label = "TypeScript"
+extensions = [".ts", ".tsx", ".mts", ".cts"]
+semgrep = ["p/typescript", "p/nodejs", "p/react"]
+entry = ["app.ts", "main.ts", "server.ts", "index.ts", "main.tsx", "index.tsx"]
+sources = """same as JavaScript, plus @Body/@Query/@Param (NestJS); type annotations do not validate input at runtime"""
+sinks = """same as JavaScript, plus $queryRawUnsafe (Prisma), sql.raw (Drizzle), query() with template strings (TypeORM), bypassSecurityTrust* (Angular)"""
+
+[languages.php]
+label = "PHP"
+extensions = [".php", ".phtml"]
+semgrep = ["p/php"]
+entry = ["index.php", "app.php", "artisan"]
+sources = """$_GET, $_POST, $_REQUEST, $_COOKIE, $_FILES, $_SERVER['HTTP_*'], php://input, $request->input() (Laravel)"""
+sinks = """mysqli_query(), PDO::query(), DB::raw(), whereRaw() with concatenation; exec(), shell_exec(), system(), passthru(), proc_open(), backticks, eval(); include/require, file_get_contents() with a user path; unescaped echo, {!! !!} in Blade; unserialize(); move_uploaded_file() without type checks"""
+
+[languages.ruby]
+label = "Ruby"
+extensions = [".rb", ".rake", ".erb"]
+semgrep = ["p/ruby"]
+entry = ["app.rb", "main.rb", "config.ru"]
+sources = """params, request.body, cookies, request.headers"""
+sinks = """where("... #{x}"), find_by_sql, connection.execute; system(), exec(), backticks, IO.popen, eval, send(user_input); File.read/send_file with a user path; html_safe, raw(), render inline:; Marshal.load, YAML.load; permit! (mass assignment)"""
+
+[languages.go]
+label = "Go"
+extensions = [".go"]
+semgrep = ["p/golang"]
+entry = ["main.go", "server.go"]
+sources = """r.FormValue(), r.URL.Query(), r.Header, r.Body, mux.Vars(r), chi.URLParam(), c.Param()/c.Query() (Gin, Echo, Fiber)"""
+sinks = """db.Query/Exec with fmt.Sprintf; exec.Command with user arguments; os.Open/ReadFile, http.ServeFile with a user path; template.HTML, text/template for HTML; http.Get(user_url); InsecureSkipVerify: true; math/rand for tokens"""
+
+[languages.java]
+label = "Java"
+extensions = [".java", ".jsp"]
+semgrep = ["p/java"]
+entry = ["Application.java", "Main.java"]
+sources = """@RequestParam, @PathVariable, @RequestBody, @RequestHeader, HttpServletRequest.getParameter()/getHeader()"""
+sinks = """Statement.execute(), createQuery() with concatenation; Runtime.exec(), ProcessBuilder; new File(), Paths.get() with a user path; ObjectInputStream.readObject(), XStream.fromXML(); XML parsers with external entities enabled; SpEL/OGNL evaluation; unescaped JSP output"""
+
+[languages.kotlin]
+label = "Kotlin"
+extensions = [".kt", ".kts"]
+semgrep = ["p/kotlin"]
+entry = ["Application.kt", "Main.kt"]
+sources = """same as Java, plus call.receive()/call.parameters (Ktor), Intent extras and deep links (Android)"""
+sinks = """same as Java, plus rawQuery() with string templates, WebView.loadUrl()/addJavascriptInterface(), exported Android components"""
+
+[languages.csharp]
+label = "C#"
+extensions = [".cs", ".cshtml", ".razor"]
+semgrep = ["p/csharp"]
+entry = ["Program.cs", "Startup.cs"]
+sources = """[FromQuery], [FromBody], [FromRoute], Request.Query/Form/Headers/Cookies"""
+sinks = """SqlCommand with concatenation, FromSqlRaw(), ExecuteSqlRaw(); Process.Start(); File.* or Path.Combine() with a user path; Html.Raw(); BinaryFormatter, TypeNameHandling.All; Redirect(user_url)"""
+
+[languages.rust]
+label = "Rust"
+extensions = [".rs"]
+semgrep = ["p/rust"]
+entry = ["main.rs", "lib.rs"]
+sources = """Path/Query/Json/Form extractors (Axum, Actix, Rocket), std::env::args, socket reads"""
+sinks = """format!() inside sqlx::query or diesel::sql_query; Command::new with user arguments; fs::* with a user path; unsafe blocks using raw pointers, from_raw_parts, transmute or get_unchecked with untrusted sizes; unwrap() on remote input (denial of service)"""
+
+[languages.c]
+label = "C"
+extensions = [".c", ".h"]
+semgrep = ["p/c"]
+entry = ["main.c"]
+sources = """argv, getenv(), fgets()/scanf()/read() on stdin, recv()/recvfrom() from sockets, fread() of files the user supplies, length and count fields inside parsed packets or file headers"""
+sinks = """unbounded copies: gets(), strcpy(), strcat(), sprintf(), scanf("%s") (CWE-120/121); memcpy()/read() whose length comes from input (CWE-787); array index from input without a bounds check (CWE-125/787); malloc(n * size) without overflow check (CWE-190); use after free (CWE-416), double free (CWE-415), unchecked malloc (CWE-476); printf(user_string) (CWE-134); system()/popen()/exec*() with user input (CWE-78); fopen()/open() with a user path (CWE-22); access() then open() races (CWE-367); rand() for security (CWE-338)"""
+
+[languages.cpp]
+label = "C++"
+extensions = [".cpp", ".cc", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".ipp", ".ino"]
+semgrep = ["p/c"]
+entry = ["main.cpp", "main.cc", "main.cxx"]
+sources = """everything listed for C, plus std::cin, std::getline, std::ifstream on user files, request objects (Crow, Drogon, Boost.Beast, Qt), Arduino Serial and network reads"""
+sinks = """everything listed for C, plus operator[] on vector/string with an untrusted index (at() is checked); dangling string_view, references or iterators after container changes; new/delete mismatches and manual ownership (CWE-416/415); reinterpret_cast of network data; string-built SQL (QSqlQuery::exec, sqlite3_exec, PQexec); std::system() with user input"""
+
+[languages.swift]
+label = "Swift"
+extensions = [".swift"]
+semgrep = ["p/swift"]
+entry = ["main.swift", "App.swift"]
+sources = """URL schemes and universal links, UIPasteboard, req.query/req.content (Vapor), WKScriptMessage"""
+sinks = """string-built SQL (sqlite3_exec, raw()); evaluateJavaScript, loadHTMLString; secrets in UserDefaults instead of the Keychain; NSAllowsArbitraryLoads; Process() with user arguments; UnsafePointer arithmetic"""
+
+[languages.scala]
+label = "Scala"
+extensions = [".scala", ".sc"]
+semgrep = ["p/scala"]
+entry = ["Main.scala"]
+sources = """request.body, request.queryString (Play), path and parameter directives (Akka/Pekko HTTP)"""
+sinks = """#$ interpolation in Slick, SQL() with concatenation; Process() or .! with user input; Html(user_input); ObjectInputStream; Source.fromFile with a user path"""
+
+[languages.shell]
+label = "Shell"
+extensions = [".sh", ".bash", ".zsh"]
+entry = ["entrypoint.sh", "install.sh"]
+sources = """positional parameters ($1, $@), read, environment variables, output of curl/wget"""
+sinks = """eval, unquoted variables in commands, sh -c with interpolation, curl | sh, rm -rf with an unchecked variable, predictable file names in /tmp, chmod 777"""
+
+[languages.solidity]
+label = "Solidity"
+extensions = [".sol"]
+sources = """arguments of external/public functions, msg.value, msg.data, results of external calls, oracle prices"""
+sinks = """external call before state update (reentrancy, CWE-841); missing access control on privileged functions; tx.origin for auth; delegatecall to a user address; unchecked call results; spot-price oracles; block values as randomness; unchecked arithmetic"""
+
+[languages.dart]
+label = "Dart"
+extensions = [".dart"]
+entry = ["main.dart"]
+sources = """TextEditingController values, deep links, HttpRequest (shelf, dart_frog)"""
+sinks = """rawQuery()/rawInsert() with interpolation; Process.run with user arguments; WebView loading user URLs; secrets in SharedPreferences or in source; badCertificateCallback returning true"""
+
+[languages.elixir]
+label = "Elixir"
+extensions = [".ex", ".exs", ".eex", ".heex"]
+entry = ["application.ex", "router.ex"]
+sources = """conn.params, conn.body_params, LiveView event params, channel messages"""
+sinks = """fragment() or Repo.query with interpolation; System.cmd, :os.cmd; Code.eval_string; String.to_atom(user_input); raw(); :erlang.binary_to_term; File.read with a user path"""
+
+[languages.perl]
+label = "Perl"
+extensions = [".pl", ".pm", ".cgi"]
+sources = """CGI param(), %ENV, @ARGV, <STDIN>"""
+sinks = """DBI do()/prepare() with interpolation; system(), exec(), backticks, two-argument open(), eval; printing unescaped input"""
+
+[languages.lua]
+label = "Lua"
+extensions = [".lua"]
+entry = ["init.lua", "main.lua"]
+sources = """ngx.req.get_uri_args(), ngx.req.get_body_data() (OpenResty), RemoteEvent arguments (Roblox), io.read()"""
+sinks = """os.execute(), io.popen(), loadstring(), load(); string-built SQL; io.open with a user path; trusting client-sent values in OnServerEvent"""
+
+# ── Frameworks ───────────────────────────────────────────────────────────────
+# Checked in order. A framework matches when `file` contains any `contains` text.
+
+[[frameworks]]
+name = "Laravel"
+file = "composer.json"
+contains = ["laravel/framework"]
+[[frameworks]]
+name = "Symfony"
+file = "composer.json"
+contains = ["symfony/symfony", "symfony/framework-bundle"]
+[[frameworks]]
+name = "WordPress"
+file = "wp-login.php"
+contains = [""]
+[[frameworks]]
+name = "Rails"
+file = "Gemfile"
+contains = ["rails"]
+[[frameworks]]
+name = "Sinatra"
+file = "Gemfile"
+contains = ["sinatra"]
+[[frameworks]]
+name = "Django"
+file = ["requirements.txt", "Pipfile", "pyproject.toml", "setup.py"]
+contains = ["django"]
+[[frameworks]]
+name = "Flask"
+file = ["requirements.txt", "Pipfile", "pyproject.toml", "setup.py"]
+contains = ["flask"]
+[[frameworks]]
+name = "FastAPI"
+file = ["requirements.txt", "Pipfile", "pyproject.toml", "setup.py"]
+contains = ["fastapi"]
+[[frameworks]]
+name = "Gin"
+file = "go.mod"
+contains = ["gin-gonic/gin"]
+[[frameworks]]
+name = "Echo"
+file = "go.mod"
+contains = ["labstack/echo"]
+[[frameworks]]
+name = "Fiber"
+file = "go.mod"
+contains = ["gofiber/fiber"]
+[[frameworks]]
+name = "Chi"
+file = "go.mod"
+contains = ["go-chi/chi"]
+[[frameworks]]
+name = "Spring Boot"
+file = ["pom.xml", "build.gradle", "build.gradle.kts"]
+contains = ["spring-boot", "springframework"]
+[[frameworks]]
+name = "Ktor"
+file = ["build.gradle", "build.gradle.kts"]
+contains = ["io.ktor"]
+[[frameworks]]
+name = "Axum"
+file = "Cargo.toml"
+contains = ["axum"]
+[[frameworks]]
+name = "Actix Web"
+file = "Cargo.toml"
+contains = ["actix-web"]
+[[frameworks]]
+name = "Rocket"
+file = "Cargo.toml"
+contains = ["rocket"]
+[[frameworks]]
+name = "Phoenix"
+file = "mix.exs"
+contains = [":phoenix"]
+[[frameworks]]
+name = "Flutter"
+file = "pubspec.yaml"
+contains = ["flutter:"]
+[[frameworks]]
+name = "Vapor"
+file = "Package.swift"
+contains = ["vapor/vapor"]
+[[frameworks]]
+name = "PlatformIO"
+file = "platformio.ini"
+contains = [""]
+[[frameworks]]
+name = "Drogon"
+file = ["CMakeLists.txt", "conanfile.txt", "vcpkg.json"]
+contains = ["drogon"]
+[[frameworks]]
+name = "Crow"
+file = ["CMakeLists.txt", "conanfile.txt", "vcpkg.json"]
+contains = ["crow"]
+[[frameworks]]
+name = "Qt"
+file = "CMakeLists.txt"
+contains = ["find_package(qt"]
+[[frameworks]]
+name = "Next.js"
+file = "package.json"
+contains = ['"next"']
+[[frameworks]]
+name = "Nuxt"
+file = "package.json"
+contains = ['"nuxt"']
+[[frameworks]]
+name = "NestJS"
+file = "package.json"
+contains = ['"@nestjs/core"']
+[[frameworks]]
+name = "SvelteKit"
+file = "package.json"
+contains = ['"@sveltejs/kit"']
+[[frameworks]]
+name = "Remix"
+file = "package.json"
+contains = ['"@remix-run/']
+[[frameworks]]
+name = "Express"
+file = "package.json"
+contains = ['"express"']
+[[frameworks]]
+name = "React"
+file = "package.json"
+contains = ['"react"']
+[[frameworks]]
+name = "Vue"
+file = "package.json"
+contains = ['"vue"']

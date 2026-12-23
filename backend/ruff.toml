@@ -1,0 +1,12 @@
+line-length = 110
+
+[lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = [
+  "B008",   # FastAPI's Depends()/File() defaults
+  "B904",   # API errors deliberately hide the original exception
+  "UP042",  # str + Enum keeps values JSON-friendly
+]
+
+[lint.per-file-ignores]
+"tests/conftest.py" = ["E402"]

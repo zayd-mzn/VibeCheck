@@ -1,21 +1,22 @@
 FROM python:3.12-slim
 
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
 WORKDIR /app
 
-# Install system dependencies (git for cloning, semgrep needs it)
-RUN apt-get update --fix-missing && apt-get install -y --no-install-recommends \
-    git \
-    curl \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Install Python dependencies
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Copy app code
+# The worker handles untrusted code, so nothing runs as root.
+RUN useradd --create-home --uid 10001 vibecheck \
+    && install -d -o vibecheck /tmp/vibecheck
 COPY app/ ./app/
+USER vibecheck
 
-# Create temp dir
-RUN mkdir -p /tmp/vibecheck
-
+EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

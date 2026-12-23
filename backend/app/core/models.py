@@ -1,8 +1,9 @@
+"""Types shared by the API, the worker and the agents."""
 from __future__ import annotations
 
 from enum import Enum
-from typing import Optional
-from pydantic import BaseModel
+
+from pydantic import BaseModel, Field
 
 
 class Severity(str, Enum):
@@ -11,17 +12,29 @@ class Severity(str, Enum):
     MEDIUM = "MEDIUM"
     LOW = "LOW"
 
+    @property
+    def rank(self) -> int:
+        return list(Severity).index(self)
+
+    @classmethod
+    def parse(cls, value) -> Severity:
+        try:
+            return cls(str(value).strip().upper())
+        except ValueError:
+            return cls.MEDIUM
+
 
 class Confidence(str, Enum):
     CONFIRMED = "Confirmed"
     LIKELY = "Likely"
     POSSIBLE = "Possible"
 
-
-class CodeSnippet(BaseModel):
-    file: str
-    line: int
-    code: str
+    @classmethod
+    def parse(cls, value, default: Confidence) -> Confidence:
+        try:
+            return cls(str(value).strip().capitalize())
+        except ValueError:
+            return default
 
 
 class Finding(BaseModel):
@@ -35,14 +48,17 @@ class Finding(BaseModel):
     attacker_scenario: str
     vuln_code: str
     fix_code: str
-    vuln_type: str  # e.g. "SQL Injection", "Hardcoded Secret"
-    chain_components: list[str] = []  # filled by ChainAgent for chained vulns
+    vuln_type: str
+    chain_components: list[str] = Field(default_factory=list)
+    cwe: str | None = None       # e.g. "CWE-89"
+    owasp: str | None = None     # e.g. "A03:2021"
 
 
 class ScanStatus(str, Enum):
     QUEUED = "queued"
-    MAPPING = "mapping"
+    FETCHING = "fetching"
     STATIC = "static"
+    MAPPING = "mapping"
     TAINT = "taint"
     CHAINS = "chains"
     VERIFYING = "verifying"
@@ -51,20 +67,35 @@ class ScanStatus(str, Enum):
     ERROR = "error"
 
 
+# The steps a user sees, in order. The API serves these to the frontend.
+SCAN_STEPS: dict[ScanStatus, str] = {
+    ScanStatus.FETCHING: "Fetching your code",
+    ScanStatus.STATIC: "Running static scanners",
+    ScanStatus.MAPPING: "Mapping how your app works",
+    ScanStatus.TAINT: "Following user input",
+    ScanStatus.CHAINS: "Looking for combined weaknesses",
+    ScanStatus.VERIFYING: "Removing false alarms",
+    ScanStatus.REPORTING: "Writing your report",
+}
+
+
 class ScanProgress(BaseModel):
     scan_id: str
     status: ScanStatus
-    step: int          # 0-4 matching frontend steps
-    total_steps: int = 5
+    repo_name: str = ""
     log_line: str = ""
-    error: Optional[str] = None
+    error: str | None = None
 
 
 class ScanResult(BaseModel):
     scan_id: str
     repo_name: str
     findings: list[Finding]
-    summary: dict[str, int]   # {"CRITICAL": 3, "HIGH": 4, ...}
+    summary: dict[str, int]
     languages: list[str]
     files_scanned: int
     duration_seconds: float
+    framework: str | None = None
+    grade: str | None = None     # None: the scan was incomplete, so no grade is given
+    risk_score: int = 0          # 0-100, higher is worse
+    warnings: list[str] = Field(default_factory=list)
